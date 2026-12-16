@@ -21,6 +21,8 @@ create table if not exists public.orders (
 );
 
 alter table public.orders enable row level security;
+grant select, insert, update, delete on table public.orders to authenticated;
+
 drop policy if exists "Bakers manage their own orders" on public.orders;
 create policy "Bakers manage their own orders" on public.orders
 for all using (baker_id = auth.uid()) with check (baker_id = auth.uid());

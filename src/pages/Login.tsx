@@ -23,11 +23,18 @@ export default function Login() {
     if (!supabaseConfigured) { setMessage('Add Supabase environment values to .env.local first.'); setLoading(false); return }
     const result = mode === 'signin'
       ? await supabase.auth.signInWithPassword({ email, password })
-      : await supabase.auth.signUp({ email, password, options: { data: { business_name: businessName.trim() } } })
+      : await supabase.auth.signUp({
+          email,
+          password,
+          options: {
+            data: { business_name: businessName.trim() },
+            emailRedirectTo: window.location.origin,
+          },
+        })
     if (result.error) setMessage(result.error.message)
     else if (mode === 'signup') {
       sessionStorage.setItem('bakersbuddy-shop-name', businessName.trim() || 'My Cake Studio')
-      setMessage('Business registered. Check your email to confirm your account.')
+      setMessage('If you already have an account, choose Sign in. Otherwise, check your email for a confirmation link.')
     }
     else {
       const metadata = result.data.user?.user_metadata as { business_name?: unknown } | undefined
