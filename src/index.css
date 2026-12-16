@@ -1,0 +1,24 @@
+@import "tailwindcss";
+
+:root { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color: #1c1917; background: #f5efe7; }
+#root { min-height: 100vh; }
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; min-width: 320px; max-width: 100vw; min-height: 100vh; overflow-x: hidden; overscroll-behavior-y: none; -webkit-tap-highlight-color: transparent; }
+button, input, textarea, select { font: inherit; }
+input, textarea, select { font-weight: 400; }
+button { cursor: pointer; }
+.tap { min-height: 44px; }
+.no-spinner::-webkit-inner-spin-button,
+.no-spinner::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.no-spinner { appearance: textfield; -moz-appearance: textfield; }
+.safe-bottom { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 5.5rem); }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
+@media (max-width: 480px) {
+  .form-mobile-grid { grid-template-columns: 1fr !important; }
+  .order-card-actions { grid-template-columns: 1fr !important; }
+  .summary-mobile-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .summary-mobile-grid > :last-child { grid-column: 1 / -1; }
+}

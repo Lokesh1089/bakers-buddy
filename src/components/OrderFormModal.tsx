@@ -1,0 +1,174 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { X, ImagePlus, LoaderCircle } from 'lucide-react'
+import type { Order, OrderInsert, OrderSource, DeliveryType, PaymentMethod, OrderStatus } from '../types/database'
+import { normalizeAmountInput } from '../lib/amount'
+
+interface Props { existingOrders: Order[]; order?: Order | null; onClose: () => void; onSave: (data: OrderInsert, files: File[]) => Promise<void> }
+const presets = ['500 g', '1 kg', '1.5 kg', '2 kg']
+
+const to24HourTime = (value: string): string => {
+  const trimmed = value.trim()
+  const match24 = trimmed.match(/^([01]?\d|2[0-3]):([0-5]\d)$/)
+  if (match24) return `${String(Number(match24[1])).padStart(2, '0')}:${match24[2]}`
+  const match12 = trimmed.match(/^([0]?\d|1[0-2])(?:[:.]([0-5]\d))?\s*(AM|PM)$/i)
+  if (!match12) return '17:00'
+  let hour = Number(match12[1])
+  const minute = match12[2] || '00'
+  if (match12[3].toUpperCase() === 'PM' && hour !== 12) hour += 12
+  if (match12[3].toUpperCase() === 'AM' && hour === 12) hour = 0
+  return `${String(hour).padStart(2, '0')}:${minute}`
+}
+
+export default function OrderFormModal({ existingOrders, order, onClose, onSave }: Props) {
+  const initialTotalAmount = order?.total_amount ?? 0
+  const initialAdvancePaid = order && order.advance_paid <= initialTotalAmount ? Math.max(0, order.advance_paid) : 0
+  const [customWeight, setCustomWeight] = useState(false)
+  const [timeCustomized, setTimeCustomized] = useState(Boolean(order?.delivery_time))
+  const [saving, setSaving] = useState(false)
+  const [files, setFiles] = useState<File[]>([])
+  const [totalAmountInput, setTotalAmountInput] = useState(initialTotalAmount ? String(initialTotalAmount) : '')
+  const [advancePaidInput, setAdvancePaidInput] = useState(initialAdvancePaid ? String(initialAdvancePaid) : '')
+  const customRef = useRef<HTMLInputElement>(null)
+  const [form, setForm] = useState<OrderInsert>(() => ({
+    customer_name: order?.customer_name || '',
+    customer_phone: order?.customer_phone || '',
+    order_source: order?.order_source || 'WhatsApp',
+    flavour: order?.flavour || '',
+    weight: order?.weight || '1 kg',
+    is_eggless: order?.is_eggless || false,
+    theme_notes: order?.theme_notes || '',
+    delivery_date: order?.delivery_date || new Date().toISOString().slice(0, 10),
+    delivery_time: order ? to24HourTime(order.delivery_time) : '17:00',
+    delivery_type: order?.delivery_type || 'Pickup',
+    status: order?.status || 'Confirmed',
+    total_amount: initialTotalAmount,
+    advance_paid: initialAdvancePaid,
+    payment_method: order?.payment_method || 'UPI',
+    reference_images: order?.reference_images || [],
+    final_image_url: order?.final_image_url || null,
+  }))
+
+  useEffect(() => { if (order && !presets.includes(order.weight)) setCustomWeight(true) }, [order])
+
+  useEffect(() => {
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', handleEscape)
+    return () => window.removeEventListener('keydown', handleEscape)
+  }, [onClose])
+
+  const cleanPhone = form.customer_phone.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '').slice(-10)
+  const matchingCustomers = cleanPhone.length === 10
+    ? existingOrders.filter((item) => item.customer_phone.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '').slice(-10) === cleanPhone && item.id !== order?.id)
+    : []
+  const repeatCustomer = matchingCustomers[0]
+  const previousOrderCount = matchingCustomers.length
+  const activeSlotCount = existingOrders.filter((item) =>
+    item.id !== order?.id && item.delivery_date === form.delivery_date &&
+    item.status === 'Confirmed'
+  ).length
+
+  useEffect(() => {
+    if (repeatCustomer && !form.customer_name.trim()) {
+      setForm((current) => ({ ...current, customer_name: repeatCustomer.customer_name }))
+    }
+  }, [repeatCustomer, form.customer_name])
+
+  const choosePreset = (weight: string) => {
+    setCustomWeight(weight === 'Custom')
+    if (weight === 'Custom') setTimeout(() => customRef.current?.focus(), 0)
+    else setForm((current) => ({ ...current, weight }))
+  }
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!form.customer_name.trim() || !form.customer_phone.trim() || !form.flavour.trim() ||
+      !form.delivery_date || !form.delivery_time.trim() || !form.weight.trim() || form.total_amount <= 0) {
+      window.dispatchEvent(new CustomEvent('bakersbuddy:toast', { detail: 'Please complete all mandatory fields' }))
+      return
+    }
+    if (form.advance_paid > form.total_amount) {
+      window.dispatchEvent(new CustomEvent('bakersbuddy:toast', { detail: 'Advance paid cannot exceed the order total' }))
+      return
+    }
+    setSaving(true)
+    try {
+      await onSave(form, files)
+    } catch (error) {
+      window.dispatchEvent(new CustomEvent('bakersbuddy:toast', {
+        detail: error instanceof Error ? error.message : 'Unable to save order',
+      }))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const changeStatus = async (status: OrderStatus) => {
+    if (status === 'Cancelled' && !window.confirm('Cancel this order? This will remove it from Today, Upcoming, and Unpaid.')) return
+    setSaving(true)
+    try { await onSave({ ...form, status }, files) } finally { setSaving(false) }
+  }
+
+  const balance = Math.max(0, form.total_amount - form.advance_paid)
+  const paidInFull = form.total_amount > 0 && form.advance_paid >= form.total_amount
+
+  return <div className="fixed inset-0 z-50 flex items-end justify-center bg-stone-950/50 sm:items-center" role="dialog" aria-modal="true" onClick={onClose}>
+    <div className="flex max-h-[94dvh] min-h-0 w-full flex-col overflow-hidden rounded-t-3xl bg-white px-5 pt-5 pb-[calc(env(safe-area-inset-bottom,0px)+1.25rem)] sm:max-w-xl sm:rounded-3xl" onClick={(event) => event.stopPropagation()}>
+      <div className="-mx-5 -mt-5 mb-4 flex shrink-0 items-center justify-between border-b border-stone-100 bg-white px-5 py-3">
+        <h2 className="text-xl font-black">{order ? 'Edit Order' : 'New Order'}</h2>
+        <button type="button" onClick={onClose} className="grid h-11 w-11 place-items-center rounded-full border border-stone-200 bg-stone-100 text-stone-700" aria-label="Close form"><X size={20} /></button>
+      </div>
+      <form onSubmit={submit} className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label className="text-sm font-bold">Customer name <span className="text-red-600">*</span><input required value={form.customer_name} onChange={(event) => setForm((current) => ({ ...current, customer_name: event.target.value }))} className="tap mt-1 w-full rounded-xl border-2 border-stone-200 px-3" /></label>
+          <label className="text-sm font-bold">Phone <span className="text-red-600">*</span><input required pattern="[0-9]{10}" title="Enter a 10-digit phone number" inputMode="numeric" value={form.customer_phone} onChange={(event) => setForm((current) => ({ ...current, customer_phone: event.target.value }))} className="tap mt-1 w-full rounded-xl border-2 border-stone-200 px-3" /></label>
+        </div>
+
+        <div className="form-mobile-grid grid grid-cols-2 gap-3">
+          <label className="text-sm font-bold">Order source<select value={form.order_source} onChange={(event) => setForm((current) => ({ ...current, order_source: event.target.value as OrderSource }))} className="tap mt-1 w-full rounded-xl border-2 border-stone-200 px-2"><option>WhatsApp</option><option>Instagram</option><option>Call</option><option>Swiggy/Zomato</option></select></label>
+          <label className="text-sm font-bold">Flavour <span className="text-red-600">*</span><input required value={form.flavour} onChange={(event) => setForm((current) => ({ ...current, flavour: event.target.value }))} className="tap mt-1 w-full rounded-xl border-2 border-stone-200 px-3" placeholder="Chocolate" /></label>
+        </div>
+
+        <fieldset><legend className="mb-2 text-sm font-bold">Cake weight <span className="text-red-600">*</span></legend>
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">{[...presets, 'Custom'].map((weight) => <button type="button" key={weight} onClick={() => choosePreset(weight)} className={`tap rounded-xl border-2 px-2 text-sm font-bold ${weight === 'Custom' ? (customWeight ? 'border-orange-500 bg-orange-50 text-orange-700' : 'border-stone-200') : (form.weight === weight ? 'border-orange-500 bg-orange-50 text-orange-700' : 'border-stone-200')}`}>{weight}</button>)}</div>
+          {customWeight && <input ref={customRef} required value={form.weight} onChange={(event) => setForm((current) => ({ ...current, weight: event.target.value }))} placeholder="e.g., 750 g, 2.5 kg, 6 Cupcakes" className="tap mt-2 w-full rounded-xl border-2 border-orange-300 px-3" />}
+        </fieldset>
+
+        <button type="button" onClick={() => setForm((current) => ({ ...current, is_eggless: !current.is_eggless }))} className={`tap w-full rounded-xl border-2 px-4 text-left font-bold ${form.is_eggless ? 'border-emerald-500 bg-emerald-50 text-emerald-800' : 'border-stone-200'}`}>Eggless: {form.is_eggless ? 'Yes' : 'No'}</button>
+        <label className="block text-sm font-bold">Design / theme notes<textarea value={form.theme_notes} onChange={(event) => setForm((current) => ({ ...current, theme_notes: event.target.value }))} rows={3} className="mt-1 w-full rounded-xl border-2 border-stone-200 p-3" /></label>
+
+        <div className="rounded-xl border border-orange-200 bg-orange-50 p-2.5">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="text-sm font-bold text-stone-800">Delivery Date &amp; Time <span className="text-red-600">*</span></span>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <input required aria-label="Delivery date" type="date" value={form.delivery_date} onChange={(event) => setForm((current) => ({ ...current, delivery_date: event.target.value, delivery_time: timeCustomized ? current.delivery_time : '17:00' }))} className="tap w-full rounded-xl border border-stone-200 bg-white px-2" />
+            <input required aria-label="Delivery time" type="time" value={form.delivery_time} onChange={(event) => { setTimeCustomized(true); setForm((current) => ({ ...current, delivery_time: event.target.value })) }} className="tap w-full rounded-xl border border-stone-200 bg-white px-2" />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <label className="text-sm font-bold">Mode<select value={form.delivery_type} onChange={(event) => setForm((current) => ({ ...current, delivery_type: event.target.value as DeliveryType }))} className="tap mt-1 w-full rounded-xl border-2 border-stone-200 px-2"><option>Pickup</option><option>Delivery</option></select></label>
+          <label className="text-sm font-bold">Payment<select value={form.payment_method} onChange={(event) => setForm((current) => ({ ...current, payment_method: event.target.value as PaymentMethod }))} className="tap mt-1 w-full rounded-xl border-2 border-stone-200 px-2"><option>UPI</option><option>Cash</option></select></label>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <label className="text-sm font-bold">Total ₹ <span className="text-red-600">*</span><input required type="text" inputMode="numeric" placeholder="Enter total" value={totalAmountInput} onChange={(event) => { const input = normalizeAmountInput(event.target.value); const value = Number(input) || 0; setTotalAmountInput(input); if (form.advance_paid > value) setAdvancePaidInput(''); setForm((current) => ({ ...current, total_amount: value, advance_paid: current.advance_paid > value ? 0 : current.advance_paid })) }} className="no-spinner tap mt-1 w-full rounded-xl border-2 border-stone-200 px-3" /></label>
+          <label className="text-sm font-bold">Advance paid ₹<input type="text" inputMode="numeric" placeholder="Enter advance" value={advancePaidInput} onChange={(event) => { const input = normalizeAmountInput(event.target.value); const value = Number(input) || 0; if (value > form.total_amount) { setAdvancePaidInput(''); setForm((current) => ({ ...current, advance_paid: 0 })); return } setAdvancePaidInput(input); setForm((current) => ({ ...current, advance_paid: value })) }} className="no-spinner tap mt-1 w-full rounded-xl border-2 border-stone-200 px-3" /></label>
+        </div>
+
+        <div className="flex items-center justify-between rounded-xl bg-orange-50 px-3 py-2 text-sm"><span className="font-bold text-stone-700">{paidInFull ? 'Paid in Full' : `Balance Due: ₹${balance.toLocaleString('en-IN')}`}</span>{form.total_amount > 0 && !paidInFull && <button type="button" onClick={() => { setAdvancePaidInput(String(form.total_amount)); setForm((current) => ({ ...current, advance_paid: current.total_amount })) }} className="min-h-8 shrink-0 rounded-lg bg-emerald-600 px-2.5 text-[11px] font-bold text-white">Full Paid</button>}</div>
+
+        <label className="flex tap items-center justify-center gap-2 rounded-xl border-2 border-dashed border-orange-300 bg-orange-50 font-bold text-orange-800"><ImagePlus />Add reference photos<input type="file" accept="image/*" multiple className="hidden" onChange={(event) => setFiles(Array.from(event.target.files || []))} /></label>
+        {files.length > 0 && <p className="text-sm font-semibold text-stone-600">{files.length} photo(s) selected</p>}
+
+        <button type="submit" disabled={saving} className="tap flex w-full items-center justify-center rounded-xl bg-orange-500 px-4 font-black text-white disabled:opacity-60">{saving ? <LoaderCircle className="animate-spin" /> : (order ? 'Save changes' : 'Create order')}</button>
+
+        {previousOrderCount > 0 && <div className="rounded-xl bg-amber-50 px-3 py-2 text-sm font-bold text-amber-800">⭐ Repeat Customer ({previousOrderCount} previous {previousOrderCount === 1 ? 'order' : 'orders'})</div>}
+        {form.delivery_date && <div className={`rounded-xl px-3 py-2 text-sm font-semibold ${activeSlotCount >= 4 ? 'bg-amber-100 text-amber-900' : 'bg-stone-100 text-stone-600'}`}>📅 {activeSlotCount} active {activeSlotCount === 1 ? 'order' : 'orders'} scheduled for {form.delivery_date}</div>}
+        {order && form.status !== 'Cancelled' &&         <button type="button" onClick={() => void changeStatus('Cancelled')} className="tap w-full rounded-xl border-2 border-red-300 bg-red-50 px-4 font-bold text-red-700">Cancel Order</button>}
+        {order && form.status === 'Cancelled' && <button type="button" onClick={() => void changeStatus('Confirmed')} className="tap w-full rounded-xl border-2 border-blue-200 bg-blue-50 px-4 font-bold text-blue-700">Restore to Confirmed</button>}        <button type="button" onClick={onClose} className="tap w-full rounded-xl border border-stone-300 bg-white px-4 font-bold text-stone-700">Close</button>      </form>
+    </div>
+  </div>
+}
