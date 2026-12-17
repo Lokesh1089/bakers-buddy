@@ -25,7 +25,9 @@ export default function OrderFormModal({ existingOrders, order, onClose, onSave 
   const [customWeight, setCustomWeight] = useState(false)
   const [timeCustomized, setTimeCustomized] = useState(Boolean(order?.delivery_time))
   const [saving, setSaving] = useState(false)
+  const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false)
   const [files, setFiles] = useState<File[]>([])
+  const cancelConfirmHistoryRef = useRef(false)
   const [totalAmountInput, setTotalAmountInput] = useState(initialTotalAmount ? String(initialTotalAmount) : '')
   const [advancePaidInput, setAdvancePaidInput] = useState(initialAdvancePaid ? String(initialAdvancePaid) : '')
   const customRef = useRef<HTMLInputElement>(null)
@@ -52,11 +54,39 @@ export default function OrderFormModal({ existingOrders, order, onClose, onSave 
 
   useEffect(() => {
     const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
+      if (event.key === 'Escape') {
+        if (cancelConfirmOpen) closeCancelConfirmation()
+        else onClose()
+      }
     }
     window.addEventListener('keydown', handleEscape)
     return () => window.removeEventListener('keydown', handleEscape)
-  }, [onClose])
+  }, [onClose, cancelConfirmOpen])
+
+  const openCancelConfirmation = () => {
+    if (cancelConfirmHistoryRef.current) return
+    cancelConfirmHistoryRef.current = true
+    window.history.pushState({ ...window.history.state, bakersBuddyCancelConfirmation: true }, '')
+    setCancelConfirmOpen(true)
+  }
+
+  const closeCancelConfirmation = () => {
+    setCancelConfirmOpen(false)
+    if (cancelConfirmHistoryRef.current) {
+      cancelConfirmHistoryRef.current = false
+      window.history.back()
+    }
+  }
+
+  useEffect(() => {
+    if (!cancelConfirmOpen) return
+    const handlePopState = () => {
+      cancelConfirmHistoryRef.current = false
+      setCancelConfirmOpen(false)
+    }
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [cancelConfirmOpen])
 
   const cleanPhone = form.customer_phone.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '').slice(-10)
   const matchingCustomers = cleanPhone.length === 10
@@ -105,9 +135,13 @@ export default function OrderFormModal({ existingOrders, order, onClose, onSave 
   }
 
   const changeStatus = async (status: OrderStatus) => {
-    if (status === 'Cancelled' && !window.confirm('Cancel this order? This will remove it from Today, Upcoming, and Unpaid.')) return
     setSaving(true)
     try { await onSave({ ...form, status }, files) } finally { setSaving(false) }
+  }
+
+  const confirmCancellation = () => {
+    closeCancelConfirmation()
+    void changeStatus('Cancelled')
   }
 
   const balance = Math.max(0, form.total_amount - form.advance_paid)
@@ -167,8 +201,18 @@ export default function OrderFormModal({ existingOrders, order, onClose, onSave 
 
         {previousOrderCount > 0 && <div className="rounded-xl bg-amber-50 px-3 py-2 text-sm font-bold text-amber-800">⭐ Repeat Customer ({previousOrderCount} previous {previousOrderCount === 1 ? 'order' : 'orders'})</div>}
         {form.delivery_date && <div className={`rounded-xl px-3 py-2 text-sm font-semibold ${activeSlotCount >= 4 ? 'bg-amber-100 text-amber-900' : 'bg-stone-100 text-stone-600'}`}>📅 {activeSlotCount} active {activeSlotCount === 1 ? 'order' : 'orders'} scheduled for {form.delivery_date}</div>}
-        {order && form.status !== 'Cancelled' &&         <button type="button" onClick={() => void changeStatus('Cancelled')} className="tap w-full rounded-xl border-2 border-red-300 bg-red-50 px-4 font-bold text-red-700">Cancel Order</button>}
+        {order && form.status !== 'Cancelled' && <button type="button" onClick={openCancelConfirmation} className="tap w-full rounded-xl border-2 border-red-300 bg-red-50 px-4 font-bold text-red-700">Cancel Order</button>}
         {order && form.status === 'Cancelled' && <button type="button" onClick={() => void changeStatus('Confirmed')} className="tap w-full rounded-xl border-2 border-blue-200 bg-blue-50 px-4 font-bold text-blue-700">Restore to Confirmed</button>}        <button type="button" onClick={onClose} className="tap w-full rounded-xl border border-stone-300 bg-white px-4 font-bold text-stone-700">Close</button>      </form>
     </div>
+    {cancelConfirmOpen && <div className="fixed inset-0 z-[60] flex items-end justify-center bg-stone-950/55 p-3 sm:items-center" role="dialog" aria-modal="true" aria-labelledby="cancel-order-title" onClick={closeCancelConfirmation}>
+        <div className="w-full max-w-sm rounded-3xl bg-white p-5 pb-[calc(env(safe-area-inset-bottom,0px)+1.25rem)] shadow-2xl" onClick={(event) => event.stopPropagation()}>
+          <h2 id="cancel-order-title" className="text-lg font-black text-stone-900">Cancel {order?.customer_name}&apos;s order?</h2>
+          <p className="mt-2 text-sm text-stone-600">This order will be removed from Today, Upcoming, and Unpaid.</p>
+          <div className="mt-5 grid grid-cols-2 gap-2">
+            <button type="button" onClick={closeCancelConfirmation} className="tap rounded-xl border border-stone-300 bg-white px-3 font-bold text-stone-700">Keep order</button>
+            <button type="button" disabled={saving} onClick={confirmCancellation} className="tap rounded-xl bg-red-600 px-3 font-bold text-white disabled:opacity-60">Cancel order</button>
+          </div>
+        </div>
+    </div>}
   </div>
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUpRight, Camera, Clipboard, MessageCircle, Pencil, Phone, Share, X } from 'lucide-react'
+import { ArrowUpRight, Camera, ChevronDown, Clipboard, MessageCircle, Pencil, Phone, Share, X } from 'lucide-react'
 import type { Order, OrderStatus } from '../types/database'
 import { formatDeliveryTime, formatDisplayDate, formatWhatsAppReceipt } from '../lib/whatsappParser'
 import { normalizeAmountInput } from '../lib/amount'
@@ -23,12 +23,45 @@ export default function OrderCard({ order, onStatusChange, onMarkPaid, onEdit, o
   const [customerActionsOpen, setCustomerActionsOpen] = useState(false)
   const [paymentOpen, setPaymentOpen] = useState(false)
   const [paymentAmount, setPaymentAmount] = useState('')
+  const [notesExpanded, setNotesExpanded] = useState(false)
+  const [notesOverflowing, setNotesOverflowing] = useState(false)
   const customerActionsHistoryRef = useRef(false)
   const paymentHistoryRef = useRef(false)
+  const notesAreaRef = useRef<HTMLDivElement>(null)
+  const notesTextRef = useRef<HTMLSpanElement>(null)
   const balance = Math.max(0, Number(order.total_amount) - Number(order.advance_paid))
   const phoneDigits = order.customer_phone.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '').slice(-10)
   const photoCount = order.reference_images.length + (order.final_image_url ? 1 : 0)
   const remainingAfterPayment = Math.max(0, balance - (Number(paymentAmount) || 0))
+
+  useEffect(() => {
+    if (notesExpanded) return
+
+    const measureOverflow = () => {
+      const area = notesAreaRef.current
+      const element = notesTextRef.current
+      if (!area || !element) return
+
+      const style = window.getComputedStyle(element)
+      const context = document.createElement('canvas').getContext('2d')
+      if (!context) {
+        setNotesOverflowing(element.scrollWidth > element.clientWidth)
+        return
+      }
+
+      context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+      const textWidth = context.measureText((element.textContent || '').replace(/\s+/g, ' ')).width
+      const areaStyle = window.getComputedStyle(area)
+      const padding = Number.parseFloat(areaStyle.paddingLeft) + Number.parseFloat(areaStyle.paddingRight)
+      const availableWidth = area.clientWidth - padding - 20
+      setNotesOverflowing(textWidth > availableWidth || element.scrollWidth > element.clientWidth)
+    }
+
+    measureOverflow()
+    const observer = new ResizeObserver(measureOverflow)
+    if (notesAreaRef.current) observer.observe(notesAreaRef.current)
+    return () => observer.disconnect()
+  }, [order.theme_notes, notesExpanded, notesOverflowing])
 
   useEffect(() => {
     if (!customerActionsOpen && !paymentOpen) return
@@ -47,6 +80,7 @@ export default function OrderCard({ order, onStatusChange, onMarkPaid, onEdit, o
     customerActionsHistoryRef.current = true
     window.history.pushState({ ...window.history.state, bakersBuddyCustomerActions: true }, '')
     setCustomerActionsOpen(true)
+    window.dispatchEvent(new CustomEvent('bakersbuddy:nested-overlay-change', { detail: true }))
   }
 
   const closeCustomerActions = () => {
@@ -63,6 +97,7 @@ export default function OrderCard({ order, onStatusChange, onMarkPaid, onEdit, o
     setPaymentAmount('')
     window.history.pushState({ ...window.history.state, bakersBuddyPayment: true }, '')
     setPaymentOpen(true)
+    window.dispatchEvent(new CustomEvent('bakersbuddy:nested-overlay-change', { detail: true }))
   }
 
   const closePaymentSheet = () => {
@@ -113,11 +148,11 @@ export default function OrderCard({ order, onStatusChange, onMarkPaid, onEdit, o
     }
 
     if (!copied) {
-      window.dispatchEvent(new CustomEvent('bakersbuddy:toast', { detail: 'Could not copy receipt' }))
+      window.dispatchEvent(new CustomEvent('bakersbuddy:toast', { detail: `Could not copy receipt for ${order.customer_name}` }))
       return false
     }
 
-    window.dispatchEvent(new CustomEvent('bakersbuddy:toast', { detail: 'Receipt copied to clipboard' }))
+    window.dispatchEvent(new CustomEvent('bakersbuddy:toast', { detail: `Receipt copied for ${order.customer_name}` }))
     return true
   }
 
@@ -146,7 +181,14 @@ export default function OrderCard({ order, onStatusChange, onMarkPaid, onEdit, o
 
     <div className="w-full min-w-0 text-xs font-medium text-gray-700"><span className="block truncate">{order.weight} · {order.flavour} · {order.is_eggless ? 'Eggless' : 'Egg'}</span></div>
 
-    {order.theme_notes?.trim() && <p className="line-clamp-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-medium text-stone-800" title={order.theme_notes}>{order.theme_notes}</p>}
+    {order.theme_notes?.trim() && <div ref={notesAreaRef} className="w-full min-w-0 rounded-lg bg-amber-50/70 px-2 py-1 text-[11px] font-medium leading-4 text-stone-700">
+      {notesOverflowing
+        ? <button type="button" onClick={(event) => { event.stopPropagation(); setNotesExpanded((expanded) => !expanded) }} aria-expanded={notesExpanded} aria-label={`${notesExpanded ? 'Collapse' : 'Expand'} notes for ${order.customer_name}`} className="flex w-full min-w-0 items-start gap-1 text-left">
+            <span ref={notesTextRef} className={`block min-w-0 flex-1 ${notesExpanded ? 'whitespace-pre-wrap break-words' : 'truncate'}`}>{order.theme_notes}</span>
+            <ChevronDown size={12} className={`mt-0.5 shrink-0 text-amber-700 transition-transform ${notesExpanded ? 'rotate-180' : ''}`} aria-hidden="true" />
+          </button>
+        : <span ref={notesTextRef} className="block truncate">{order.theme_notes}</span>}
+    </div>}
 
     <div className="flex min-w-0 flex-nowrap items-center justify-between gap-1 border-t border-stone-100 pt-2">
       {order.status === 'Cancelled'
@@ -196,6 +238,6 @@ export default function OrderCard({ order, onStatusChange, onMarkPaid, onEdit, o
       </div>
     </div>}
 
-    {customerActionsOpen && <div className="fixed inset-0 z-[70] flex items-center justify-center bg-stone-950/50 p-4" role="dialog" aria-modal="true" onClick={closeCustomerActions}><div className="w-full max-w-md rounded-2xl bg-white p-4 shadow-[0_25px_50px_-12px_rgba(0,0,0,0.3)]" onClick={(event) => event.stopPropagation()}><div className="mb-4 flex items-start justify-between gap-3"><div className="min-w-0"><h2 className="truncate text-base font-extrabold text-stone-900">{order.customer_name}</h2><p className="mt-0.5 text-xs text-stone-500">+91 {phoneDigits}</p></div><button type="button" onClick={closeCustomerActions} className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-stone-100 text-stone-600" aria-label="Close customer actions"><X size={17} /></button></div><div className="space-y-2"><a href={`tel:${phoneDigits}`} onClick={() => { window.dispatchEvent(new Event('bakersbuddy:external-action-start')); window.setTimeout(() => window.dispatchEvent(new Event('bakersbuddy:external-action-end')), 10000) }} className="flex min-h-12 items-center justify-between gap-3 rounded-xl border border-orange-200 bg-orange-50 px-3.5 text-sm font-bold text-orange-800"><span className="inline-flex items-center gap-2.5"><Phone size={18} />Call Customer</span><span className="text-xs font-medium">{phoneDigits}</span></a><button type="button" onClick={sendOnWhatsApp} className="flex min-h-12 w-full items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 text-sm font-bold text-emerald-800"><span className="inline-flex items-center gap-2.5"><MessageCircle size={18} />Send Receipt on WhatsApp</span><ArrowUpRight size={16} /></button><button type="button" onClick={copyAndClose} className="flex min-h-12 w-full items-center justify-between gap-3 rounded-xl border border-stone-200 bg-white px-3.5 text-sm font-bold text-stone-900"><span className="inline-flex items-center gap-2.5"><Clipboard size={18} />Copy Receipt</span><span className="text-xs font-medium text-stone-500">Clipboard</span></button></div></div></div>}
+    {customerActionsOpen && <div className="fixed inset-0 z-[70] flex items-center justify-center bg-stone-950/50 p-4" role="dialog" aria-modal="true" onClick={closeCustomerActions}><div className="w-full max-w-md rounded-2xl bg-white p-4 shadow-[0_25px_50px_-12px_rgba(0,0,0,0.3)]" onClick={(event) => event.stopPropagation()}><div className="mb-4 flex items-start justify-between gap-3"><div className="min-w-0"><h2 className="truncate text-base font-extrabold text-stone-900">{order.customer_name}</h2><p className="mt-0.5 text-xs text-stone-500">+91 {phoneDigits}</p></div><button type="button" onClick={closeCustomerActions} className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-stone-100 text-stone-600" aria-label="Close customer actions"><X size={17} /></button></div><div className="space-y-2"><a href={`tel:${phoneDigits}`} className="flex min-h-12 items-center justify-between gap-3 rounded-xl border border-orange-200 bg-orange-50 px-3.5 text-sm font-bold text-orange-800"><span className="inline-flex items-center gap-2.5"><Phone size={18} />Call Customer</span><span className="text-xs font-medium">{phoneDigits}</span></a><button type="button" onClick={sendOnWhatsApp} className="flex min-h-12 w-full items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 text-sm font-bold text-emerald-800"><span className="inline-flex items-center gap-2.5"><MessageCircle size={18} />Send Receipt on WhatsApp</span><ArrowUpRight size={16} /></button><button type="button" onClick={copyAndClose} className="flex min-h-12 w-full items-center justify-between gap-3 rounded-xl border border-stone-200 bg-white px-3.5 text-sm font-bold text-stone-900"><span className="inline-flex items-center gap-2.5"><Clipboard size={18} />Copy Receipt</span><span className="text-xs font-medium text-stone-500">Clipboard</span></button></div></div></div>}
   </article>
 }
