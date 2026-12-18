@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUpRight, Camera, ChevronDown, Clipboard, MessageCircle, Pencil, Phone, Share, X } from 'lucide-react'
-import type { Order, OrderStatus } from '../types/database'
+import { ArrowUpRight, Camera, ChevronDown, Clipboard, Info, MessageCircle, Pencil, Phone, Share, X } from 'lucide-react'
+import type { Order, OrderStatus, Recipe } from '../types/database'
 import { formatDeliveryTime, formatDisplayDate, formatWhatsAppReceipt } from '../lib/whatsappParser'
 import { normalizeAmountInput } from '../lib/amount'
+import { normalizeIndianPhone } from '../lib/phone'
 
 interface Props {
   order: Order
@@ -11,6 +12,8 @@ interface Props {
   onEdit: (order: Order) => void
   onPhotos: (order: Order) => void
   businessName: string
+  recipe: Recipe | null
+  onRecipeInfo: (recipe: Recipe, orderWeight: string) => void
 }
 
 const statusStyles: Record<OrderStatus, string> = {
@@ -19,7 +22,7 @@ const statusStyles: Record<OrderStatus, string> = {
   Cancelled: 'border-stone-300 bg-stone-200 text-stone-600',
 }
 
-export default function OrderCard({ order, onStatusChange, onMarkPaid, onEdit, onPhotos, businessName }: Props) {
+export default function OrderCard({ order, onStatusChange, onMarkPaid, onEdit, onPhotos, businessName, recipe, onRecipeInfo }: Props) {
   const [customerActionsOpen, setCustomerActionsOpen] = useState(false)
   const [paymentOpen, setPaymentOpen] = useState(false)
   const [paymentAmount, setPaymentAmount] = useState('')
@@ -30,7 +33,7 @@ export default function OrderCard({ order, onStatusChange, onMarkPaid, onEdit, o
   const notesAreaRef = useRef<HTMLDivElement>(null)
   const notesTextRef = useRef<HTMLSpanElement>(null)
   const balance = Math.max(0, Number(order.total_amount) - Number(order.advance_paid))
-  const phoneDigits = order.customer_phone.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '').slice(-10)
+  const phoneDigits = normalizeIndianPhone(order.customer_phone)
   const photoCount = order.reference_images.length + (order.final_image_url ? 1 : 0)
   const remainingAfterPayment = Math.max(0, balance - (Number(paymentAmount) || 0))
 
@@ -62,6 +65,12 @@ export default function OrderCard({ order, onStatusChange, onMarkPaid, onEdit, o
     if (notesAreaRef.current) observer.observe(notesAreaRef.current)
     return () => observer.disconnect()
   }, [order.theme_notes, notesExpanded, notesOverflowing])
+
+  useEffect(() => () => {
+    if (customerActionsHistoryRef.current || paymentHistoryRef.current) {
+      window.dispatchEvent(new CustomEvent('bakersbuddy:nested-overlay-change', { detail: false }))
+    }
+  }, [])
 
   useEffect(() => {
     if (!customerActionsOpen && !paymentOpen) return
@@ -179,7 +188,12 @@ export default function OrderCard({ order, onStatusChange, onMarkPaid, onEdit, o
         : <button type="button" onClick={() => onStatusChange(order)} className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap ${statusStyles[order.status]}`} title={order.status === 'Confirmed' ? 'Mark delivered' : 'Restore to confirmed'}>{order.status === 'Delivered' ? 'Delivered ✓' : order.status}</button>}
     </div>
 
-    <div className="w-full min-w-0 text-xs font-medium text-gray-700"><span className="block truncate">{order.weight} · {order.flavour} · {order.is_eggless ? 'Eggless' : 'Egg'}</span></div>
+    <div className="flex w-full min-w-0 items-center gap-1 text-xs font-medium text-gray-700">
+      <span className="min-w-0 flex-1 truncate">{order.weight} · {order.flavour} · {order.is_eggless ? 'Eggless' : 'Egg'}</span>
+      {recipe && <button type="button" onClick={(event) => { event.stopPropagation(); onRecipeInfo(recipe, order.weight) }} aria-label={`View ${recipe.flavour_name} recipe`} title="View saved recipe" className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-orange-200 bg-orange-50 text-orange-800">
+        <Info size={15} aria-hidden="true" />
+      </button>}
+    </div>
 
     {order.theme_notes?.trim() && <div ref={notesAreaRef} className="w-full min-w-0 rounded-lg bg-amber-50/70 px-2 py-1 text-[11px] font-medium leading-4 text-stone-700">
       {notesOverflowing

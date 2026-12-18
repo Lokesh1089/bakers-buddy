@@ -1,4 +1,5 @@
 import type { Order } from '../types/database'
+import { parseTimeParts } from './dateTime'
 
 export function formatWhatsAppReceipt(order: Order, businessName: string): string {
   const balance = Math.max(0, Number(order.total_amount) - Number(order.advance_paid))
@@ -31,18 +32,11 @@ export function formatWhatsAppReceipt(order: Order, businessName: string): strin
 
 export function formatDeliveryTime(value: string): string {
   const trimmed = value.trim()
-  const match24 = trimmed.match(/^([01]?\d|2[0-3]):([0-5]\d)$/)
-  if (match24) {
-    let hour = Number(match24[1])
-    const minute = match24[2]
-    const meridiem = hour >= 12 ? 'PM' : 'AM'
-    if (hour === 0) hour = 12
-    else if (hour > 12) hour -= 12
-    return `${hour}:${minute} ${meridiem}`
-  }
-  const match12 = trimmed.match(/^([0]?\d|1[0-2])(?:[:.]([0-5]\d))?\s*(AM|PM)$/i)
-  if (!match12) return trimmed || 'No time'
-  return `${Number(match12[1])}:${match12[2] || '00'} ${match12[3].toUpperCase()}`
+  const parts = parseTimeParts(trimmed)
+  if (!parts) return trimmed || 'No time'
+  const meridiem = parts.hours >= 12 ? 'PM' : 'AM'
+  const displayHour = parts.hours === 0 ? 12 : parts.hours > 12 ? parts.hours - 12 : parts.hours
+  return `${displayHour}:${String(parts.minutes).padStart(2, '0')} ${meridiem}`
 }
 
 export function formatDisplayDate(dateValue: string): string {

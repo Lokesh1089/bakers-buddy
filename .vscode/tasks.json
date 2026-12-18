@@ -20,43 +20,9 @@
 			"group": "build"
 		},
 		{
-			"label": "Build Baker's Buddy",
-			"type": "shell",
-			"command": "npm.cmd run build",
-			"isBackground": false,
-			"problemMatcher": [
-				"$tsc"
-			],
-			"group": "build"
-		},
-		{
 			"label": "Clean install Baker's Buddy dependencies",
 			"type": "shell",
 			"command": "Remove-Item -Recurse -Force node_modules -ErrorAction SilentlyContinue; npm.cmd install",
-			"isBackground": false,
-			"problemMatcher": [],
-			"group": "build"
-		},
-		{
-			"label": "Build Baker's Buddy",
-			"type": "shell",
-			"command": "npm.cmd run build",
-			"isBackground": false,
-			"problemMatcher": [],
-			"group": "build"
-		},
-		{
-			"label": "Build Baker's Buddy",
-			"type": "shell",
-			"command": "npm.cmd run build",
-			"isBackground": false,
-			"problemMatcher": [],
-			"group": "build"
-		},
-		{
-			"label": "Build Baker's Buddy",
-			"type": "shell",
-			"command": "npm.cmd run build",
 			"isBackground": false,
 			"problemMatcher": [],
 			"group": "build"

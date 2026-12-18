@@ -34,10 +34,11 @@ export default function App() {
   }, [])
 
   const signOut = async () => {
-    await supabase.auth.signOut()
+    const { error } = await supabase.auth.signOut()
+    if (error) throw error
     sessionStorage.removeItem('bakersbuddy-shop-name')
   }
 
   if (loading) return <main className="grid min-h-screen place-items-center text-lg font-bold text-orange-600">Loading Baker's Buddy…</main>
-  return session ? <Dashboard onSignOut={signOut} /> : <Login />
+  return session ? <Dashboard key={session.user.id} userId={session.user.id} onSignOut={signOut} /> : <Login />
 }

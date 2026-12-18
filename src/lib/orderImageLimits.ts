@@ -1,0 +1,2 @@
+export const MAX_ORDER_REFERENCE_IMAGES = 2
+export const MAX_ORDER_FINAL_IMAGES = 1

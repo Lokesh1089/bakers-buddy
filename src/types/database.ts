@@ -27,3 +27,15 @@ export interface Order {
 
 export type OrderInsert = Omit<Order, 'id' | 'baker_id' | 'created_at'>
 export type OrderUpdate = Partial<OrderInsert>
+
+export interface Recipe {
+  id: string
+  baker_id: string
+  flavour_name: string
+  weight: string
+  ingredients: string
+  baking_notes: string
+  created_at: string
+}
+
+export type RecipeInput = Pick<Recipe, 'flavour_name' | 'weight' | 'ingredients' | 'baking_notes'>
