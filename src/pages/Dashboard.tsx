@@ -7,6 +7,7 @@ import { MAX_ORDER_REFERENCE_IMAGES } from '../lib/orderImageLimits'
 import { getLocalDateString, parseDeliveryTimeMinutes } from '../lib/dateTime'
 import { cleanPhoneDigits } from '../lib/phone'
 import OrderCard from '../components/OrderCard'
+import OrderDetailsModal from '../components/OrderDetailsModal'
 import OrderFormModal from '../components/OrderFormModal'
 import PhotoCompareModal from '../components/PhotoCompareModal'
 import ProfileDrawer, { type BakerProfile, type ProfileSaveInput } from '../components/ProfileDrawer'
@@ -28,6 +29,7 @@ export default function Dashboard({ onSignOut, userId }: Props) {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<Filter>('Today')
   const [formOrder, setFormOrder] = useState<Order | null | undefined>(undefined)
+  const [detailsOrder, setDetailsOrder] = useState<Order | null>(null)
   const [photoOrder, setPhotoOrder] = useState<Order | null>(null)
   const [recipeModal, setRecipeModal] = useState<{ recipe: Recipe; orderWeight: string } | null>(null)
   const [profileOpen, setProfileOpen] = useState(false)
@@ -53,6 +55,7 @@ export default function Dashboard({ onSignOut, userId }: Props) {
   const rootGuardPushedRef = useRef(false)
   const suppressNextPopRef = useRef(false)
   const formOrderRef = useRef(formOrder)
+  const detailsOrderRef = useRef(detailsOrder)
   const photoOrderRef = useRef(photoOrder)
   const recipeModalRef = useRef(recipeModal)
   const profileOpenRef = useRef(profileOpen)
@@ -62,6 +65,7 @@ export default function Dashboard({ onSignOut, userId }: Props) {
   const undoTimeoutRef = useRef<number | undefined>(undefined)
 
   formOrderRef.current = formOrder
+  detailsOrderRef.current = detailsOrder
   photoOrderRef.current = photoOrder
   recipeModalRef.current = recipeModal
   profileOpenRef.current = profileOpen
@@ -104,7 +108,7 @@ export default function Dashboard({ onSignOut, userId }: Props) {
         return
       }
       const state = event.state as Record<string, unknown> | null
-      const hasDashboardOverlay = formOrderRef.current !== undefined || photoOrderRef.current !== null || recipeModalRef.current !== null || profileOpenRef.current
+      const hasDashboardOverlay = formOrderRef.current !== undefined || detailsOrderRef.current !== null || photoOrderRef.current !== null || recipeModalRef.current !== null || profileOpenRef.current
 
       if (state?.bakersBuddyProfile === true && profileOpenRef.current) return
       if (state?.bakersBuddyOverlay === true && hasDashboardOverlay) return
@@ -112,10 +116,12 @@ export default function Dashboard({ onSignOut, userId }: Props) {
         ensureAppGuard()
         overlayHistoryRef.current = false
         formOrderRef.current = undefined
+        detailsOrderRef.current = null
         photoOrderRef.current = null
         recipeModalRef.current = null
         profileOpenRef.current = false
         setFormOrder(undefined)
+        setDetailsOrder(null)
         setPhotoOrder(null)
         setRecipeModal(null)
         setProfileOpen(false)
@@ -150,6 +156,7 @@ export default function Dashboard({ onSignOut, userId }: Props) {
 
   const closeOverlay = () => {
     setFormOrder(undefined)
+    setDetailsOrder(null)
     setPhotoOrder(null)
     setRecipeModal(null)
     if (overlayHistoryRef.current) {
@@ -171,14 +178,24 @@ export default function Dashboard({ onSignOut, userId }: Props) {
   }
 
   const openForm = (order: Order | null) => {
+    setDetailsOrder(null)
     setPhotoOrder(null)
     setRecipeModal(null)
     setFormOrder(order)
     openOverlay()
   }
 
+  const openOrderDetails = (order: Order) => {
+    setFormOrder(undefined)
+    setPhotoOrder(null)
+    setRecipeModal(null)
+    setDetailsOrder(order)
+    openOverlay()
+  }
+
   const openPhotos = (order: Order) => {
     setFormOrder(undefined)
+    setDetailsOrder(null)
     setRecipeModal(null)
     setPhotoOrder(order)
     openOverlay()
@@ -186,6 +203,7 @@ export default function Dashboard({ onSignOut, userId }: Props) {
 
   const openRecipeModal = (recipe: Recipe, orderWeight: string) => {
     setFormOrder(undefined)
+    setDetailsOrder(null)
     setPhotoOrder(null)
     setRecipeModal({ recipe, orderWeight })
     openOverlay()
@@ -670,9 +688,10 @@ export default function Dashboard({ onSignOut, userId }: Props) {
     </header>
     <div className="mx-auto flex min-h-[calc(100dvh-180px)] max-w-2xl flex-col gap-2.5 px-3.5 pt-1.5 pb-[calc(env(safe-area-inset-bottom,0px)+7rem)]">
       {error && <div role="alert" className="mb-3 flex items-center gap-2 rounded-xl bg-red-50 p-3 text-sm font-bold text-red-700"><AlertCircle size={18} />{error}</div>}
-      {loading ? <p className="py-12 text-center font-bold text-stone-500">Loading orders…</p> : filtered.length ? <div className="w-full min-w-0 space-y-2">{filtered.map((order) => <div key={order.id} className="w-full min-w-0"><OrderCard order={order} businessName={businessName} recipe={recipeForOrder(order)} onRecipeInfo={openRecipeModal} onStatusChange={statusChange} onMarkPaid={markPaid} onEdit={openForm} onPhotos={openPhotos} /></div>)}</div> : <div className="py-16 text-center"><p className="text-lg font-black text-stone-800">No orders found</p><p className="mt-1 text-sm text-stone-500">Try another filter or search.</p></div>}
+      {loading ? <p className="py-12 text-center font-bold text-stone-500">Loading orders…</p> : filtered.length ? <div className="w-full min-w-0 space-y-2">{filtered.map((order) => <div key={order.id} className="w-full min-w-0"><OrderCard order={order} businessName={businessName} recipe={recipeForOrder(order)} onViewDetails={openOrderDetails} onRecipeInfo={openRecipeModal} onStatusChange={statusChange} onMarkPaid={markPaid} onEdit={openForm} onPhotos={openPhotos} /></div>)}</div> : <div className="py-16 text-center"><p className="text-lg font-black text-stone-800">No orders found</p><p className="mt-1 text-sm text-stone-500">Try another filter or search.</p></div>}
     </div>
     <button onClick={() => openForm(null)} className="fixed bottom-[calc(env(safe-area-inset-bottom,0px)+1rem)] right-4 z-20 flex h-11 items-center gap-1.5 rounded-full bg-orange-600 px-4 text-[13px] font-bold text-white shadow-[0_10px_20px_rgba(234,88,12,0.28)] sm:right-[calc(50%-304px)]"><Plus size={16} strokeWidth={2.5} />New Order</button>
+    {detailsOrder && <OrderDetailsModal order={detailsOrder} onClose={closeOverlay} onEdit={openForm} onPhotos={openPhotos} />}
     {formOrder !== undefined && <OrderFormModal existingOrders={orders} order={formOrder} onClose={closeOverlay} onSave={save} />}
     {photoOrder && <PhotoCompareModal order={photoOrder} onClose={closeOverlay} onUploadFinal={(file) => uploadFinal(photoOrder, file)} />}
     {recipeModal && <RecipeDetailsModal recipe={recipeModal.recipe} orderWeight={recipeModal.orderWeight} onClose={closeOverlay} />}

@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUpRight, Camera, ChevronDown, Clipboard, Info, MessageCircle, Pencil, Phone, Share, X } from 'lucide-react'
+import { ArrowUpRight, Bike, Camera, ChevronDown, Clipboard, Info, MessageCircle, Pencil, Phone, Share, ShoppingBag, X } from 'lucide-react'
 import type { Order, OrderStatus, Recipe } from '../types/database'
 import { formatDeliveryTime, formatDisplayDate, formatWhatsAppReceipt } from '../lib/whatsappParser'
 import { normalizeAmountInput } from '../lib/amount'
+import { getNormalizedFulfillment } from '../lib/orderForm'
 import { normalizeIndianPhone } from '../lib/phone'
 
 interface Props {
   order: Order
+  onViewDetails: (order: Order) => void
   onStatusChange: (order: Order) => void
   onMarkPaid: (order: Order, amount?: number) => void
   onEdit: (order: Order) => void
@@ -22,7 +24,7 @@ const statusStyles: Record<OrderStatus, string> = {
   Cancelled: 'border-stone-300 bg-stone-200 text-stone-600',
 }
 
-export default function OrderCard({ order, onStatusChange, onMarkPaid, onEdit, onPhotos, businessName, recipe, onRecipeInfo }: Props) {
+export default function OrderCard({ order, onViewDetails, onStatusChange, onMarkPaid, onEdit, onPhotos, businessName, recipe, onRecipeInfo }: Props) {
   const [customerActionsOpen, setCustomerActionsOpen] = useState(false)
   const [paymentOpen, setPaymentOpen] = useState(false)
   const [paymentAmount, setPaymentAmount] = useState('')
@@ -36,6 +38,9 @@ export default function OrderCard({ order, onStatusChange, onMarkPaid, onEdit, o
   const phoneDigits = normalizeIndianPhone(order.customer_phone)
   const photoCount = order.reference_images.length + (order.final_image_url ? 1 : 0)
   const remainingAfterPayment = Math.max(0, balance - (Number(paymentAmount) || 0))
+  const parsedPaymentAmount = Math.round(Number(paymentAmount) || 0)
+  const paymentInvalid = parsedPaymentAmount <= 0 || parsedPaymentAmount > balance
+  const fulfillment = getNormalizedFulfillment(order)
 
   useEffect(() => {
     if (notesExpanded) return
@@ -177,9 +182,27 @@ export default function OrderCard({ order, onStatusChange, onMarkPaid, onEdit, o
   return <article className={`w-full min-w-0 space-y-2 overflow-hidden rounded-xl border bg-white p-3 shadow-[0_1px_2px_rgba(0,0,0,0.03)] ${order.status === 'Delivered' ? 'border-emerald-300 bg-gradient-to-r from-emerald-50/60 to-white' : 'border-orange-100'} ${order.status === 'Cancelled' ? 'border-stone-200 opacity-70' : ''}`}>
     <div className="flex min-w-0 items-start justify-between gap-2">
       <div className="min-w-0 flex-1">
-        <button type="button" onClick={openCustomerActions} className="block max-w-full truncate text-left text-sm font-semibold leading-5 text-gray-900">{order.customer_name}</button>
+        <button type="button" onClick={() => onViewDetails(order)} aria-label={`View full details for ${order.customer_name}`} className="block max-w-full truncate text-left text-sm font-semibold leading-5 text-gray-900 hover:text-orange-700">{order.customer_name}</button>
         <div className="mt-0.5 flex items-center gap-1.5 whitespace-nowrap text-[11px] text-gray-500">
-          <span>{formatDisplayDate(order.delivery_date)}</span><span aria-hidden="true">·</span><span>{formatDeliveryTime(order.delivery_time)}</span>
+          <span>{formatDisplayDate(order.delivery_date)}</span>
+          <span aria-hidden="true">·</span>
+          <span>{formatDeliveryTime(order.delivery_time)}</span>
+          {fulfillment === 'delivery' && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex shrink-0 items-center" role="img" title="Delivery" aria-label="Delivery">
+                <Bike size={16} color="#EA580C" aria-hidden="true" />
+              </span>
+            </>
+          )}
+          {fulfillment === 'pickup' && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex shrink-0 items-center" role="img" title="Pickup" aria-label="Pickup">
+                <ShoppingBag size={16} color="#15803D" aria-hidden="true" />
+              </span>
+            </>
+          )}
         </div>
       </div>
 
@@ -232,7 +255,7 @@ export default function OrderCard({ order, onStatusChange, onMarkPaid, onEdit, o
           <div className="rounded-xl border border-stone-200 bg-stone-50 px-2 py-3 text-center"><p className="text-[10px] text-stone-500">Current Due</p><p className="mt-1 text-sm font-extrabold text-red-600">₹{balance.toLocaleString('en-IN')}</p></div>
         </div>
         <div className="mb-3">
-          <label htmlFor={`payment-${order.id}`} className="text-xs font-bold text-stone-700">Amount Received Now (₹) *</label>
+          <label htmlFor={`payment-${order.id}`} className="text-xs font-bold text-stone-700">Amount Received Now (₹) <span className="text-red-600">*</span></label>
           <div className="mt-1 flex min-h-12 items-center gap-1 rounded-xl border-2 border-stone-200 px-1 focus-within:border-orange-400">
             <input id={`payment-${order.id}`} type="text" inputMode="numeric" placeholder="Enter amount" value={paymentAmount} onChange={(event) => {
               const value = normalizeAmountInput(event.target.value)
@@ -247,7 +270,7 @@ export default function OrderCard({ order, onStatusChange, onMarkPaid, onEdit, o
         </div>
         <div className="flex justify-end gap-2">
           <button type="button" onClick={closePaymentSheet} className="tap rounded-xl border border-stone-300 bg-white px-4 text-xs font-bold text-stone-700">Cancel</button>
-          <button type="button" onClick={confirmPayment} className="tap rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white">Confirm</button>
+          <button type="button" disabled={paymentInvalid} onClick={confirmPayment} className="tap rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">Confirm</button>
         </div>
       </div>
     </div>}

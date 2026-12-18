@@ -16,6 +16,7 @@ export interface Order {
   delivery_date: string
   delivery_time: string
   delivery_type: DeliveryType
+  delivery_address?: string | null
   status: OrderStatus
   total_amount: number
   advance_paid: number

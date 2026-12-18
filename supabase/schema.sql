@@ -11,6 +11,7 @@ create table if not exists public.orders (
   delivery_date date not null,
   delivery_time text not null,
   delivery_type text not null,
+  delivery_address text not null default '',
   status text not null default 'Confirmed',
   total_amount numeric not null default 0,
   advance_paid numeric not null default 0,
@@ -52,6 +53,8 @@ drop policy if exists "Recipes are baker-private" on public.recipes;
 create policy "Recipes are baker-private" on public.recipes
 as restrictive for all to authenticated
 using (baker_id = auth.uid()) with check (baker_id = auth.uid());
+
+alter table public.orders add column if not exists delivery_address text not null default '';
 
 alter table public.orders drop constraint if exists orders_status_check;
 alter table public.orders add constraint orders_status_check

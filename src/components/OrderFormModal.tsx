@@ -1,8 +1,13 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { X, ImagePlus, LoaderCircle } from 'lucide-react'
 import type { Order, OrderInsert, OrderSource, DeliveryType, PaymentMethod, OrderStatus } from '../types/database'
 import { normalizeAmountInput } from '../lib/amount'
-import { getLocalDateString, to24HourTime } from '../lib/dateTime'
+import {
+  buildOrderFormState,
+  getNormalizedFulfillment,
+  getOrderValidationError,
+  hasOrderFormChanges,
+} from '../lib/orderForm'
 import { MAX_ORDER_REFERENCE_IMAGES } from '../lib/orderImageLimits'
 import { normalizeIndianPhone } from '../lib/phone'
 import { supabase } from '../lib/supabase'
@@ -11,9 +16,8 @@ interface Props { existingOrders: Order[]; order?: Order | null; onClose: () => 
 const presets = ['500 g', '1 kg', '1.5 kg', '2 kg']
 
 export default function OrderFormModal({ existingOrders, order, onClose, onSave }: Props) {
-  const initialTotalAmount = order?.total_amount ?? 0
-  const initialAdvancePaid = order && order.advance_paid <= initialTotalAmount ? Math.max(0, order.advance_paid) : 0
-  const [customWeight, setCustomWeight] = useState(false)
+  const initialForm = useMemo(() => buildOrderFormState(order), [order])
+  const [customWeight, setCustomWeight] = useState(Boolean(order && !presets.includes(order.weight)))
   const [timeCustomized, setTimeCustomized] = useState(Boolean(order?.delivery_time))
   const [saving, setSaving] = useState(false)
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false)
@@ -24,27 +28,10 @@ export default function OrderFormModal({ existingOrders, order, onClose, onSave 
   const [previewImage, setPreviewImage] = useState<{ url: string; name: string } | null>(null)
   const cancelConfirmHistoryRef = useRef(false)
   const previewHistoryRef = useRef(false)
-  const [totalAmountInput, setTotalAmountInput] = useState(initialTotalAmount ? String(initialTotalAmount) : '')
-  const [advancePaidInput, setAdvancePaidInput] = useState(initialAdvancePaid ? String(initialAdvancePaid) : '')
+  const [totalAmountInput, setTotalAmountInput] = useState(initialForm.total_amount ? String(initialForm.total_amount) : '')
+  const [advancePaidInput, setAdvancePaidInput] = useState(initialForm.advance_paid ? String(initialForm.advance_paid) : '')
   const customRef = useRef<HTMLInputElement>(null)
-  const [form, setForm] = useState<OrderInsert>(() => ({
-    customer_name: order?.customer_name || '',
-    customer_phone: order?.customer_phone || '',
-    order_source: order?.order_source || 'WhatsApp',
-    flavour: order?.flavour || '',
-    weight: order?.weight || '1 kg',
-    is_eggless: order?.is_eggless || false,
-    theme_notes: order?.theme_notes || '',
-    delivery_date: order?.delivery_date || getLocalDateString(),
-    delivery_time: order ? to24HourTime(order.delivery_time) : '17:00',
-    delivery_type: order?.delivery_type || 'Pickup',
-    status: order?.status || 'Confirmed',
-    total_amount: initialTotalAmount,
-    advance_paid: initialAdvancePaid,
-    payment_method: order?.payment_method || 'UPI',
-    reference_images: order?.reference_images || [],
-    final_image_url: order?.final_image_url || null,
-  }))
+  const [form, setForm] = useState<OrderInsert>(() => initialForm)
 
   const openImagePreview = (url: string, name: string) => {
     if (!previewHistoryRef.current) {
@@ -161,19 +148,25 @@ export default function OrderFormModal({ existingOrders, order, onClose, onSave 
   }, [repeatCustomer, form.customer_name])
 
   const choosePreset = (weight: string) => {
-    setCustomWeight(weight === 'Custom')
-    if (weight === 'Custom') setTimeout(() => customRef.current?.focus(), 0)
-    else setForm((current) => ({ ...current, weight }))
+    const isCustom = weight === 'Custom'
+    setCustomWeight(isCustom)
+    if (isCustom) {
+      setForm((current) => ({ ...current, weight: presets.includes(current.weight) ? '' : current.weight }))
+      setTimeout(() => customRef.current?.focus(), 0)
+    } else {
+      setForm((current) => ({ ...current, weight }))
+    }
   }
 
+  const validationError = getOrderValidationError(form)
+  const isFormValid = validationError === null
+  const isEdit = Boolean(order)
+  const isDirty = !isEdit || hasOrderFormChanges(initialForm, form, files)
+  const isDelivery = getNormalizedFulfillment(form) === 'delivery'
+
   const validateForm = (): boolean => {
-    if (!form.customer_name.trim() || !form.customer_phone.trim() || !form.flavour.trim() ||
-      !form.delivery_date || !form.delivery_time.trim() || !form.weight.trim() || form.total_amount <= 0) {
-      window.dispatchEvent(new CustomEvent('bakersbuddy:toast', { detail: 'Please complete all mandatory fields' }))
-      return false
-    }
-    if (form.advance_paid > form.total_amount) {
-      window.dispatchEvent(new CustomEvent('bakersbuddy:toast', { detail: 'Advance paid cannot exceed the order total' }))
+    if (validationError) {
+      window.dispatchEvent(new CustomEvent('bakersbuddy:toast', { detail: validationError }))
       return false
     }
     return true
@@ -219,16 +212,11 @@ export default function OrderFormModal({ existingOrders, order, onClose, onSave 
   const remainingReferenceSlots = Math.max(0, MAX_ORDER_REFERENCE_IMAGES - referenceImageCount)
 
   const selectReferencePhotos = (event: ChangeEvent<HTMLInputElement>) => {
-    const selectedFiles = Array.from(event.target.files || [])
+    const selectedFile = event.target.files?.[0]
     event.target.value = ''
-    if (!selectedFiles.length) return
-    if (selectedFiles.length > remainingReferenceSlots) {
-      setPhotoError(`You can add up to ${remainingReferenceSlots} more reference photo(s).`)
-      setFiles((current) => [...current, ...selectedFiles.slice(0, remainingReferenceSlots)])
-      return
-    }
+    if (!selectedFile || remainingReferenceSlots <= 0) return
     setPhotoError(null)
-    setFiles((current) => [...current, ...selectedFiles])
+    setFiles((current) => [...current, selectedFile])
   }
 
   const removeSavedReference = (path: string) => {
@@ -253,7 +241,7 @@ export default function OrderFormModal({ existingOrders, order, onClose, onSave 
         </div>
 
         <fieldset><legend className="mb-2 text-sm font-bold">Cake weight <span className="text-red-600">*</span></legend>
-          <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">{[...presets, 'Custom'].map((weight) => <button type="button" key={weight} onClick={() => choosePreset(weight)} className={`tap rounded-xl border-2 px-2 text-sm font-bold ${weight === 'Custom' ? (customWeight ? 'border-orange-500 bg-orange-50 text-orange-700' : 'border-stone-200') : (form.weight === weight ? 'border-orange-500 bg-orange-50 text-orange-700' : 'border-stone-200')}`}>{weight}</button>)}</div>
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">{[...presets, 'Custom'].map((weight) => <button type="button" key={weight} onClick={() => choosePreset(weight)} className={`tap rounded-xl border-2 px-2 text-sm font-bold ${weight === 'Custom' ? (customWeight ? 'border-orange-500 bg-orange-50 text-orange-700' : 'border-stone-200') : (!customWeight && form.weight === weight ? 'border-orange-500 bg-orange-50 text-orange-700' : 'border-stone-200')}`}>{weight}</button>)}</div>
           {customWeight && <input ref={customRef} required value={form.weight} onChange={(event) => setForm((current) => ({ ...current, weight: event.target.value }))} placeholder="e.g., 750 g, 2.5 kg, 6 Cupcakes" className="tap mt-2 w-full rounded-xl border-2 border-orange-300 px-3" />}
         </fieldset>
 
@@ -271,9 +259,30 @@ export default function OrderFormModal({ existingOrders, order, onClose, onSave 
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <label className="text-sm font-bold">Mode<select value={form.delivery_type} onChange={(event) => setForm((current) => ({ ...current, delivery_type: event.target.value as DeliveryType }))} className="tap mt-1 w-full rounded-xl border-2 border-stone-200 px-2"><option>Pickup</option><option>Delivery</option></select></label>
+          <label className="text-sm font-bold">Mode<select value={form.delivery_type} onChange={(event) => {
+            const nextMode = event.target.value as DeliveryType
+            setForm((current) => ({
+              ...current,
+              delivery_type: nextMode,
+              delivery_address: nextMode.toLowerCase() === 'delivery' ? current.delivery_address : '',
+            }))
+          }} className="tap mt-1 w-full rounded-xl border-2 border-stone-200 px-2"><option>Pickup</option><option>Delivery</option></select></label>
           <label className="text-sm font-bold">Payment<select value={form.payment_method} onChange={(event) => setForm((current) => ({ ...current, payment_method: event.target.value as PaymentMethod }))} className="tap mt-1 w-full rounded-xl border-2 border-stone-200 px-2"><option>UPI</option><option>Cash</option></select></label>
         </div>
+
+        {isDelivery && (
+          <label className="block text-sm font-bold">
+            Delivery address <span className="text-red-600">*</span>
+            <textarea
+              required
+              rows={2}
+              value={form.delivery_address ?? ''}
+              onChange={(event) => setForm((current) => ({ ...current, delivery_address: event.target.value }))}
+              placeholder="House/Flat no., street, landmark…"
+              className="mt-1 w-full rounded-xl border-2 border-stone-200 p-3"
+            />
+          </label>
+        )}
 
         <div className="grid grid-cols-2 gap-3">
           <label className="text-sm font-bold">Total ₹ <span className="text-red-600">*</span><input required type="text" inputMode="numeric" placeholder="Enter total" value={totalAmountInput} onChange={(event) => { const input = normalizeAmountInput(event.target.value); const value = Number(input) || 0; setTotalAmountInput(input); if (form.advance_paid > value) setAdvancePaidInput(''); setForm((current) => ({ ...current, total_amount: value, advance_paid: current.advance_paid > value ? 0 : current.advance_paid })) }} className="no-spinner tap mt-1 w-full rounded-xl border-2 border-stone-200 px-3" /></label>
@@ -294,7 +303,7 @@ export default function OrderFormModal({ existingOrders, order, onClose, onSave 
         </div>
         <label className={`flex tap items-center justify-center gap-2 rounded-xl border-2 border-dashed border-orange-300 bg-orange-50 font-bold text-orange-800 ${remainingReferenceSlots === 0 ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}`}>
           <ImagePlus />{remainingReferenceSlots === 0 ? 'Reference photo limit reached' : 'Add reference photos'}
-          <input type="file" accept="image/*" multiple disabled={remainingReferenceSlots === 0} className="hidden" onChange={selectReferencePhotos} />
+          <input type="file" accept="image/*" disabled={remainingReferenceSlots === 0} className="hidden" onChange={selectReferencePhotos} />
         </label>
         {photoError && <p role="alert" className="text-sm font-semibold text-red-700">{photoError}</p>}
         {referenceImageCount > 0 && <div className="grid grid-cols-3 gap-2">
@@ -317,7 +326,7 @@ export default function OrderFormModal({ existingOrders, order, onClose, onSave 
         </div>}
         {files.length > 0 && <p className="text-xs font-semibold text-stone-500">Tap a photo to view it. Use the X to remove it.</p>}
 
-        <button type="submit" disabled={saving} className="tap flex w-full items-center justify-center rounded-xl bg-orange-500 px-4 font-black text-white disabled:opacity-60">{saving ? <LoaderCircle className="animate-spin" /> : (order ? 'Save changes' : 'Create order')}</button>
+        <button type="submit" disabled={saving || !isFormValid || (isEdit && !isDirty)} className="tap flex w-full items-center justify-center rounded-xl bg-orange-500 px-4 font-black text-white disabled:cursor-not-allowed disabled:opacity-50">{saving ? <LoaderCircle className="animate-spin" /> : (order ? 'Save changes' : 'Create order')}</button>
 
         {previousOrderCount > 0 && <div className="rounded-xl bg-amber-50 px-3 py-2 text-sm font-bold text-amber-800">⭐ Repeat Customer ({previousOrderCount} previous {previousOrderCount === 1 ? 'order' : 'orders'})</div>}
         {form.delivery_date && <div className={`rounded-xl px-3 py-2 text-sm font-semibold ${activeSlotCount >= 4 ? 'bg-amber-100 text-amber-900' : 'bg-stone-100 text-stone-600'}`}>📅 {activeSlotCount} active {activeSlotCount === 1 ? 'order' : 'orders'} scheduled for {form.delivery_date}</div>}
